@@ -199,6 +199,7 @@ fn paint_item(ui: &egui::Ui, rect: Rect, item: &Item, pin: Pin, hot: bool, palet
 fn icon(action: EntryAction) -> Icon {
     match action {
         EntryAction::Copy => Icon::Copy,
+        EntryAction::CopyJson(_) => Icon::Code,
         EntryAction::Pin(_) => Icon::Pin,
         EntryAction::AssignShortcut | EntryAction::Slot(_) => Icon::Keyboard,
         EntryAction::RemoveShortcut => Icon::Clear,
@@ -220,6 +221,8 @@ pub(super) fn shortcut(item: &Item, pin: Pin) -> String {
         EntryAction::MoveToSecrets => format!("{CMD}S"),
         EntryAction::Edit => format!("{CMD}E"),
         EntryAction::Delete => format!("{CMD}{BACKSPACE}"),
-        EntryAction::Slot(_) | EntryAction::RemoveShortcut => String::new(),
+        EntryAction::CopyJson(_) | EntryAction::Slot(_) | EntryAction::RemoveShortcut => {
+            String::new()
+        }
     }
 }

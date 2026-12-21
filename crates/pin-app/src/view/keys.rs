@@ -59,6 +59,10 @@ impl App {
                 return None;
             }
         }
+        if !self.secrets_mode() && pressed(Key::J, Modifiers::COMMAND) {
+            self.next_json_style();
+            return None;
+        }
         if pressed(Key::ArrowUp, Modifiers::NONE) {
             self.select(self.selected.saturating_sub(1));
         }

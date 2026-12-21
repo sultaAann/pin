@@ -7,6 +7,7 @@ macro_rules! entry_columns {
 
 mod details;
 mod entries;
+mod json;
 mod pins;
 mod search;
 mod sql;

@@ -13,10 +13,12 @@ use anyhow::Context as _;
 use eframe::egui;
 use pin_clipboard::{Clipboard, DEFAULT_INTERVAL, Privacy, WatchHandle};
 use pin_core::{
-    Entry, EntryId, Filter, Key, Keychain, Options, PinSlot, Secret, SecretId, Store, VaultStatus,
+    Entry, EntryId, Filter, Format, FormatKind, JsonStyle, Key, Keychain, NewEntry, Options,
+    PinSlot, Secret, SecretId, Store, VaultStatus,
 };
 
 pub use self::actions::{Actions, EntryAction, Item, Page, Target, entry_items, secret_items};
+pub(crate) use self::preview::Shown;
 
 use crate::events::{Event, Events};
 use crate::hotkeys::{Action, Hotkeys};
@@ -46,6 +48,7 @@ pub fn open_database() -> anyhow::Result<Database> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     Copy(EntryId),
+    CopyJson(EntryId, JsonStyle),
     SetPinned(EntryId, bool),
     SetSlot(EntryId, Option<PinSlot>),
     Delete(EntryId),
@@ -251,8 +254,9 @@ impl App {
     }
 
     pub(crate) fn run(&mut self, ctx: &egui::Context, command: Command) {
-        let result = match command {
+        let result = match self.as_shown(command) {
             Command::Copy(id) => self.copy(id).map(|()| self.hide(ctx)),
+            Command::CopyJson(id, style) => self.copy_json(id, style).map(|()| self.hide(ctx)),
             Command::SetPinned(id, pinned) => self.store.set_pinned(id, pinned).map_err(Into::into),
             Command::SetSlot(id, slot) => self.store.set_slot(id, slot).map_err(Into::into),
             Command::Delete(id) => self.store.delete(id).map_err(Into::into),
@@ -357,9 +361,32 @@ impl App {
         Ok(())
     }
 
+    /// Copies the entry's JSON laid out in `style` and keeps the result as an entry of its own.
+    fn copy_json(
+        &mut self,
+        id: EntryId,
+        style: JsonStyle,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let formats = vec![Format::new(FormatKind::Text, self.store.json(id, style)?)];
+        self.write_clipboard(&formats, Privacy::Normal)?;
+        self.keep_result(id, formats)?;
+        Ok(())
+    }
+
+    /// Stores `formats` made from the entry `id` as a new entry.
+    fn keep_result(&mut self, id: EntryId, formats: Vec<Format>) -> pin_core::Result<EntryId> {
+        let source_app = self.store.get(id)?.source_app;
+        // In a full history the insert drops the least recently used entry, which could be `id`.
+        self.store.touch(id)?;
+        self.store.insert(NewEntry {
+            formats,
+            source_app,
+        })
+    }
+
     fn write_clipboard(
         &self,
-        formats: &[pin_core::Format],
+        formats: &[Format],
         privacy: Privacy,
     ) -> Result<pin_clipboard::ChangeCount, pin_clipboard::Error> {
         let clipboard = self

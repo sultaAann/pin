@@ -23,11 +23,14 @@ pub struct Row<'a> {
     pub now: Timestamp,
     pub thumbnail: Option<TextureHandle>,
     pub query: &'a str,
+    /// Its text can be laid out as JSON; known only for the entry in the preview.
+    pub json: bool,
 }
 
 pub struct RowOutput {
     pub command: Option<Command>,
     pub hovered: bool,
+    pub menu_opened: bool,
 }
 
 impl Row<'_> {
@@ -42,13 +45,18 @@ impl Row<'_> {
         }
         let mut command = response.clicked().then_some(Command::Copy(self.entry.id));
         let hovered = response.hovered();
+        let menu_opened = response.secondary_clicked();
         response.context_menu(|ui| {
-            if let Some(chosen) = context_menu(ui, self.entry) {
+            if let Some(chosen) = context_menu(ui, self.entry, self.json) {
                 command = Some(chosen);
                 ui.close();
             }
         });
-        RowOutput { command, hovered }
+        RowOutput {
+            command,
+            hovered,
+            menu_opened,
+        }
     }
 
     fn paint(&self, ui: &egui::Ui, rect: Rect, hovered: bool, palette: &Palette) {
@@ -184,15 +192,15 @@ fn badge(painter: &egui::Painter, right: f32, y: f32, label: &str, palette: &Pal
 }
 
 /// The same actions as the Cmd+Enter panel, as a native-style menu.
-fn context_menu(ui: &mut egui::Ui, entry: &Entry) -> Option<Command> {
+fn context_menu(ui: &mut egui::Ui, entry: &Entry, json: bool) -> Option<Command> {
     let mut chosen = None;
-    for item in entry_items(entry, Page::Main) {
+    for item in entry_items(entry, json, Page::Main) {
         if item.separated {
             ui.separator();
         }
         if item.action == EntryAction::AssignShortcut {
             ui.menu_button(item.label.as_str(), |ui| {
-                for slot in entry_items(entry, Page::Slots) {
+                for slot in entry_items(entry, json, Page::Slots) {
                     if slot.separated {
                         ui.separator();
                     }

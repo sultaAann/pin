@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use common::{MemoryKeys, key, options, raw};
 use pin_core::{
-    Error, Filter, Format, FormatKind, Key, KeyStore, NewEntry, Options, Pin, PinSlot, Store,
+    Error, Filter, Format, FormatKind, JsonStyle, Key, KeyStore, NewEntry, Options, Pin, PinSlot,
+    Store,
 };
 
 fn open(dir: &Path, history_limit: usize) -> Store {
@@ -636,4 +637,50 @@ fn details_load_text_and_paths_but_not_images() {
 
     store.delete(files).unwrap();
     assert!(matches!(store.details(files), Err(Error::NotFound(_))));
+}
+
+#[test]
+fn json_entries_are_detected_and_formatted() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = open(dir.path(), 100);
+    let json = store.insert(text(r#"{"b": 1, "a": [2]}"#)).unwrap();
+    let plain = store.insert(text("{not json}")).unwrap();
+    let items = "1, ".repeat(20_000);
+    let long = store.insert(text(&format!("[{items}1]"))).unwrap();
+
+    assert!(store.details(json).unwrap().json);
+    assert!(!store.details(plain).unwrap().json);
+    assert!(store.details(long).unwrap().json);
+
+    assert_eq!(
+        store.json(json, JsonStyle::Minified).unwrap(),
+        r#"{"b":1,"a":[2]}"#
+    );
+    assert_eq!(
+        store.json_preview(json, JsonStyle::Beautified).unwrap(),
+        "{\n  \"b\": 1,\n  \"a\": [\n    2\n  ]\n}"
+    );
+    assert_eq!(store.json(long, JsonStyle::Minified).unwrap().len(), 40_003);
+    assert_eq!(
+        store.json_preview(long, JsonStyle::Minified).unwrap().len(),
+        16 * 1024
+    );
+    assert!(matches!(
+        store.json(plain, JsonStyle::Minified),
+        Err(Error::NotJson)
+    ));
+    let (open, close) = ("[".repeat(100), "]".repeat(100));
+    let nested = store
+        .insert(text(&format!("{open}{}1{close}", "1,".repeat(200_000))))
+        .unwrap();
+    assert!(store.json(nested, JsonStyle::Minified).is_ok());
+    assert!(matches!(
+        store.json(nested, JsonStyle::Beautified),
+        Err(Error::JsonTooLarge)
+    ));
+    store.delete(json).unwrap();
+    assert!(matches!(
+        store.json(json, JsonStyle::Minified),
+        Err(Error::NotFound(_))
+    ));
 }
