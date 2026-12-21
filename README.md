@@ -13,6 +13,8 @@ Everything you copy, one keystroke away — encrypted, searchable, yours.
 [Shortcuts](#shortcuts) ·
 [Build from source](#build-from-source)
 
+<img src="assets/demo.svg" width="780" alt="Pin's window: copied JSON is beautified in the preview, then the history is searched">
+
 </div>
 
 ---
