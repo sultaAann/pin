@@ -1,4 +1,4 @@
-use pin_core::{Entry, EntryId, Pin, PinSlot, Secret, SecretId};
+use pin_core::{Entry, EntryId, JsonStyle, Pin, PinSlot, Secret, SecretId};
 
 use super::{App, Command, Focus};
 use crate::hotkeys::slot_label;
@@ -12,6 +12,7 @@ pub enum Page {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryAction {
     Copy,
+    CopyJson(JsonStyle),
     Pin(bool),
     AssignShortcut,
     Slot(PinSlot),
@@ -53,6 +54,7 @@ impl EntryAction {
         Some(match (self, target) {
             (Self::Copy, Target::Entry(id)) => Command::Copy(id),
             (Self::Copy, Target::Secret(id)) => Command::CopySecret(id),
+            (Self::CopyJson(style), Target::Entry(id)) => Command::CopyJson(id, style),
             (Self::Pin(pinned), Target::Entry(id)) => Command::SetPinned(id, pinned),
             (Self::Slot(slot), Target::Entry(id)) => Command::SetSlot(id, Some(slot)),
             (Self::RemoveShortcut, Target::Entry(id)) => Command::SetSlot(id, None),
@@ -101,23 +103,41 @@ fn item(action: EntryAction, label: &str, separated: bool) -> Item {
 }
 
 /// Every action on `entry` for one page, shared by the actions panel and the context menu.
-pub fn entry_items(entry: &Entry, page: Page) -> Vec<Item> {
+/// `json`: its text can be laid out as JSON.
+pub fn entry_items(entry: &Entry, json: bool, page: Page) -> Vec<Item> {
     match page {
-        Page::Main => vec![
-            item(EntryAction::Copy, "Copy", false),
-            item(
-                EntryAction::Pin(!entry.pin.is_pinned()),
-                if entry.pin.is_pinned() {
-                    "Unpin"
-                } else {
-                    "Pin"
-                },
-                false,
-            ),
-            item(EntryAction::AssignShortcut, "Assign Shortcut", false),
-            item(EntryAction::MoveToSecrets, "Move to Secrets\u{2026}", true),
-            item(EntryAction::Delete, "Delete", false),
-        ],
+        Page::Main => {
+            let mut items = vec![item(EntryAction::Copy, "Copy", false)];
+            if json {
+                items.extend([
+                    item(
+                        EntryAction::CopyJson(JsonStyle::Beautified),
+                        "Copy Beautified JSON",
+                        false,
+                    ),
+                    item(
+                        EntryAction::CopyJson(JsonStyle::Minified),
+                        "Copy Minified JSON",
+                        false,
+                    ),
+                ]);
+            }
+            items.extend([
+                item(
+                    EntryAction::Pin(!entry.pin.is_pinned()),
+                    if entry.pin.is_pinned() {
+                        "Unpin"
+                    } else {
+                        "Pin"
+                    },
+                    false,
+                ),
+                item(EntryAction::AssignShortcut, "Assign Shortcut", false),
+                item(EntryAction::MoveToSecrets, "Move to Secrets\u{2026}", true),
+                item(EntryAction::Delete, "Delete", false),
+            ]);
+            items
+        }
         Page::Slots => {
             let mut slots: Vec<Item> = PinSlot::all()
                 .map(|slot| Item {
@@ -204,7 +224,7 @@ impl App {
         };
         let items = match actions.target {
             Target::Entry(_) => match self.actions_entry() {
-                Some(entry) => entry_items(entry, actions.page),
+                Some(entry) => entry_items(entry, self.is_json(entry.id), actions.page),
                 None => Vec::new(),
             },
             Target::Secret(_) => secret_items(),

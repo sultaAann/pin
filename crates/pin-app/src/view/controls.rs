@@ -26,6 +26,24 @@ pub fn icon_button(ui: &mut Ui, palette: &Palette, icon: Icon, label: &str) -> R
     response
 }
 
+/// A rounded choice in a row of alternatives, e.g. a filter; the active one is tinted.
+pub fn chip(ui: &mut Ui, palette: &Palette, label: &str, active: bool) -> Response {
+    let (fill, border, color) = if active {
+        (palette.chip, palette.chip_border, palette.accent_text)
+    } else {
+        (palette.icon, Color32::TRANSPARENT, palette.secondary)
+    };
+    ui.spacing_mut().button_padding = vec2(11.0, 0.0);
+    ui.add(
+        egui::Button::new(egui::RichText::new(label).size(12.0).color(color))
+            .fill(fill)
+            .stroke(egui::Stroke::new(1.0, border))
+            .corner_radius(13)
+            .min_size(vec2(0.0, 26.0))
+            .selected(active),
+    )
+}
+
 /// A borderless button: optional icon, label and key caps, e.g. "Copy ↩".
 pub struct Pill<'a> {
     pub icon: Option<Icon>,

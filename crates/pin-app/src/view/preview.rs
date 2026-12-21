@@ -2,14 +2,15 @@ use eframe::egui::{
     self, Align, Align2, FontId, Frame, Label, Layout, Margin, Rect, RichText, ScrollArea, Sense,
     TextureHandle, pos2, vec2,
 };
-use pin_core::{Details, Entry, Filter, FormatKind, Pin, Timestamp};
+use pin_core::{Details, Entry, Filter, FormatKind, JsonStyle, Pin, Timestamp};
 
+use super::controls;
 use super::filetype;
 use super::format;
 use super::icons::{self, Icon};
 use super::text;
-use super::theme::Palette;
-use crate::app::App;
+use super::theme::{CMD_KEY, Palette};
+use crate::app::{App, Focus, Shown};
 use crate::hotkeys::slot_label;
 
 pub(super) const META_HEIGHT: f32 = 100.0;
@@ -26,9 +27,12 @@ impl App {
             .flatten();
         let query = self.query.trim().to_owned();
         let shown = self.selected_preview(&query);
-        Pane {
+        let style = shown.and_then(Shown::json_style);
+        let chosen = Pane {
             entry: &entry,
             details: shown.map(|s| &s.details),
+            text: shown.and_then(Shown::text),
+            style,
             missing: shown.map_or(&[][..], |s| s.missing.as_slice()),
             hits: shown.map_or(&[][..], |s| s.hits()),
             thumbnail,
@@ -36,12 +40,20 @@ impl App {
             now: Timestamp::now(),
         }
         .show(ui, palette);
+        if chosen != style {
+            self.show_json(chosen);
+            self.focus = Focus::Search;
+            ui.ctx().request_repaint();
+        }
     }
 }
 
 struct Pane<'a> {
     entry: &'a Entry,
     details: Option<&'a Details>,
+    /// The text to show: as copied, or laid out in `style`.
+    text: Option<&'a str>,
+    style: Option<JsonStyle>,
     missing: &'a [bool],
     hits: &'a [std::ops::Range<usize>],
     thumbnail: Option<TextureHandle>,
@@ -50,7 +62,9 @@ struct Pane<'a> {
 }
 
 impl Pane<'_> {
-    fn show(&self, ui: &mut egui::Ui, palette: &Palette) {
+    /// Returns the JSON layout to show from now on.
+    fn show(&self, ui: &mut egui::Ui, palette: &Palette) -> Option<JsonStyle> {
+        let mut style = self.style;
         Frame::new()
             .inner_margin(Margin {
                 left: 18,
@@ -63,6 +77,10 @@ impl Pane<'_> {
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 self.header(ui, palette);
                 ui.add_space(12.0);
+                if self.is_json() {
+                    style = self.json_switch(ui, palette);
+                    ui.add_space(10.0);
+                }
                 let height = (ui.available_height() - META_HEIGHT).max(40.0);
                 ui.allocate_ui(vec2(ui.available_width(), height), |ui| {
                     ScrollArea::vertical()
@@ -74,6 +92,36 @@ impl Pane<'_> {
                 ui.add_space(12.0);
                 self.meta(ui, palette);
             });
+        style
+    }
+
+    fn is_json(&self) -> bool {
+        self.details.is_some_and(|d| d.json)
+    }
+
+    /// Chips choosing how JSON is shown and copied; returns the chosen layout.
+    fn json_switch(&self, ui: &mut egui::Ui, palette: &Palette) -> Option<JsonStyle> {
+        let mut style = self.style;
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), 26.0),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                for (choice, label) in [
+                    (None, "Original"),
+                    (Some(JsonStyle::Beautified), "Beautify"),
+                    (Some(JsonStyle::Minified), "Minify"),
+                ] {
+                    if controls::chip(ui, palette, label, choice == self.style).clicked() {
+                        style = choice;
+                    }
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    controls::keycaps(ui, palette, &[CMD_KEY, "J"]);
+                });
+            },
+        );
+        style
     }
 
     fn header(&self, ui: &mut egui::Ui, palette: &Palette) {
@@ -82,11 +130,12 @@ impl Pane<'_> {
             vec2(ui.available_width(), 20.0),
             Layout::left_to_right(Align::Center),
             |ui| {
-                ui.label(
-                    RichText::new(format::kind_label(self.entry, files))
-                        .size(12.0)
-                        .color(palette.secondary),
-                );
+                let kind = if self.is_json() {
+                    "JSON".to_owned()
+                } else {
+                    format::kind_label(self.entry, files)
+                };
+                ui.label(RichText::new(kind).size(12.0).color(palette.secondary));
                 let pinned = match self.entry.pin {
                     Pin::None => return,
                     Pin::Pinned => "Pinned".to_owned(),
@@ -100,7 +149,7 @@ impl Pane<'_> {
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 5.0;
-                                super::controls::icon(ui, Icon::Pin, 12.0, palette.accent_text);
+                                controls::icon(ui, Icon::Pin, 12.0, palette.accent_text);
                                 ui.label(
                                     RichText::new(pinned).size(11.5).color(palette.accent_text),
                                 );
@@ -121,16 +170,14 @@ impl Pane<'_> {
     }
 
     fn text(&self, ui: &mut egui::Ui, palette: &Palette) {
-        let shown = self.details.and_then(|d| d.text.as_deref());
-        well(ui, palette, |ui| match shown {
+        let font = if self.is_json() {
+            FontId::monospace(12.0)
+        } else {
+            FontId::proportional(13.0)
+        };
+        well(ui, palette, |ui| match self.text {
             Some(content) => {
-                let mut job = text::marked(
-                    content,
-                    self.hits,
-                    FontId::proportional(13.0),
-                    palette.text,
-                    palette.hit,
-                );
+                let mut job = text::marked(content, self.hits, font, palette.text, palette.hit);
                 job.wrap.break_anywhere = false;
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.add(Label::new(job).wrap());

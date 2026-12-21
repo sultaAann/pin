@@ -178,3 +178,83 @@ fn unsaved_recovery_key_keeps_secrets_open() {
     assert!(app.secrets_mode());
     assert!(app.sheet.is_some());
 }
+
+#[test]
+fn json_layout_follows_the_shortcut_and_resets_with_the_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    app.query.clear();
+    for text in ["plain", r#"{"a": [1]}"#] {
+        app.store
+            .insert(NewEntry {
+                formats: vec![Format::new(FormatKind::Text, text)],
+                source_app: None,
+            })
+            .unwrap();
+    }
+    app.refresh();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut app, Vec::new());
+    let id = app.entries[0].id;
+    let cycle = |app: &mut App| {
+        let key = Event::Key {
+            key: egui::Key::J,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::COMMAND,
+        };
+        frame(&ctx, app, vec![key]);
+        let shown = app.selected_preview("").unwrap();
+        shown.text().unwrap().to_owned()
+    };
+    assert_eq!(cycle(&mut app), "{\n  \"a\": [\n    1\n  ]\n}");
+    assert_eq!(cycle(&mut app), r#"{"a":[1]}"#);
+    assert_eq!(
+        app.as_shown(Command::Copy(id)),
+        Command::CopyJson(id, JsonStyle::Minified)
+    );
+    assert_eq!(cycle(&mut app), r#"{"a": [1]}"#);
+    cycle(&mut app);
+
+    let copies = |app: &App| {
+        app.action_items()
+            .iter()
+            .filter(|item| matches!(item.action, EntryAction::CopyJson(_)))
+            .count()
+    };
+    app.toggle_actions();
+    assert_eq!(copies(&app), 2);
+    app.close_actions();
+
+    app.selected = 1;
+    assert_eq!(cycle(&mut app), "plain");
+    app.toggle_actions();
+    assert_eq!(copies(&app), 0);
+    app.close_actions();
+    app.selected = 0;
+    frame(&ctx, &mut app, Vec::new());
+    assert_eq!(app.as_shown(Command::Copy(id)), Command::Copy(id));
+}
+
+#[test]
+fn keeping_a_result_in_a_full_history_spares_the_original() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    let text = |text: &str| vec![Format::new(FormatKind::Text, text)];
+    let limit = Options::default().history_limit.get();
+    let ids: Vec<_> = (0..limit)
+        .map(|n| {
+            let entry = NewEntry {
+                formats: text(&format!("[ {n} ]")),
+                source_app: Some("Notes".into()),
+            };
+            app.store.insert(entry).unwrap()
+        })
+        .collect();
+    let kept = app.keep_result(ids[0], text("[0]")).unwrap();
+    assert!(app.store.get(ids[0]).is_ok());
+    assert!(app.store.get(ids[1]).is_err());
+    let kept = app.store.get(kept).unwrap();
+    assert_eq!(kept.source_app.as_deref(), Some("Notes"));
+}

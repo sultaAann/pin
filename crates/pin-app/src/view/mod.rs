@@ -39,7 +39,7 @@ impl App {
         self.intercept_close(&ctx);
         self.track_focus(&ctx);
         let palette = Palette::of(&ctx);
-        let mut command = self.keyboard(&ctx);
+        let mut command = self.keyboard(&ctx).map(|c| self.as_shown(c));
         let panel_open = self.actions.is_some();
         let mut clicked = None;
         let window = egui::Frame::new()
@@ -303,9 +303,15 @@ impl App {
                             now,
                             thumbnail,
                             query: &query,
+                            json: self.is_json(entry.id),
                         }
                         .show(ui, palette);
-                        if output.hovered && pointer_moved {
+                        // Moving to an open context menu must not switch the entry it is for.
+                        if output.menu_opened
+                            || output.hovered
+                                && pointer_moved
+                                && !egui::Popup::is_any_open(ui.ctx())
+                        {
                             hovered = Some(index);
                         }
                         if output.command.is_some() {
@@ -321,7 +327,7 @@ impl App {
             self.selected = index;
             ui.ctx().request_repaint();
         }
-        command
+        command.map(|c| self.as_shown(c))
     }
 
     fn empty_history(&mut self, ui: &mut egui::Ui, palette: &Palette) {
