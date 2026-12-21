@@ -4,6 +4,7 @@
 mod content;
 mod error;
 mod filter;
+mod json;
 mod key;
 mod keychain;
 mod model;
@@ -16,6 +17,7 @@ mod vault;
 
 pub use error::{Error, KeychainFailure, Result};
 pub use filter::Filter;
+pub use json::JsonStyle;
 pub use key::Key;
 pub use keychain::{KeyStore, Keychain};
 pub use model::{Entry, EntryId, Format, FormatKind, NewEntry, Pin, PinSlot, Timestamp};

@@ -36,6 +36,10 @@ pub enum Error {
     NotFound(EntryId),
     #[error("pin slot {0} is out of range {min}..={max}", min = PinSlot::MIN, max = PinSlot::MAX)]
     InvalidSlot(u8),
+    #[error("entry is not valid JSON")]
+    NotJson,
+    #[error("formatted JSON is too large")]
+    JsonTooLarge,
     #[error("entry has no formats")]
     Empty,
     #[error("keychain is unavailable")]
