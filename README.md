@@ -36,6 +36,14 @@ Everything you copy, one keystroke away — encrypted, searchable, yours.
 
 ## Install
 
+With [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask sultaaann/tap/pin
+```
+
+Then continue from step 2. Or install it by hand:
+
 1. Download **[Pin.zip](https://github.com/sultaAann/pin/releases/latest/download/Pin.zip)**,
    unzip it and move **Pin.app** to **Applications**. On the
    [release page](https://github.com/sultaAann/pin/releases/latest) it is under **Assets**;
@@ -52,7 +60,8 @@ Everything you copy, one keystroke away — encrypted, searchable, yours.
 Press <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>C</kbd> to open it. To start Pin with your Mac, turn on
 **Launch at Login** in the **⋯** menu.
 
-To update, replace Pin.app with the new version.
+To update, run `brew upgrade --cask pin`, or replace Pin.app with the new version if you
+installed it by hand.
 
 ## Shortcuts
 
