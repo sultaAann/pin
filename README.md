@@ -24,6 +24,7 @@ Everything you copy, one keystroke away — encrypted, searchable, yours.
 - **Finds it again.** Type to search; filter by text, links, images, files or pinned items.
 - **Keeps the important bits.** Pin an entry to keep it on top and give it its own hotkey,
   <kbd>⌘</kbd> <kbd>⌃</kbd> <kbd>1</kbd>–<kbd>9</kbd>, that copies it without opening the window.
+- **Tidies JSON.** Beautify or minify copied JSON right in the preview and copy the result.
 - **Locks away secrets.** Passwords and tokens go to a separate vault behind a master
   password. They never show up in history or search.
 - **Stays private.** History is encrypted on disk with a key kept in the macOS keychain.
@@ -60,6 +61,7 @@ To update, replace Pin.app with the new version.
 | <kbd>⌘</kbd> <kbd>1</kbd>–<kbd>9</kbd> | Copy one of the first nine entries |
 | <kbd>Tab</kbd> | Next filter |
 | <kbd>⌘</kbd> <kbd>↩</kbd> | All actions for the entry |
+| <kbd>⌘</kbd> <kbd>J</kbd> | Show JSON as copied, beautified or minified |
 | <kbd>⌘</kbd> <kbd>P</kbd> | Pin or unpin |
 | <kbd>⌘</kbd> <kbd>S</kbd> | Move to secrets |
 | <kbd>⌘</kbd> <kbd>⌫</kbd> | Delete |
