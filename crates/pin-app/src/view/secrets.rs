@@ -85,7 +85,7 @@ impl App {
     pub(super) fn secret_list(&mut self, ui: &mut egui::Ui, palette: &Palette) -> Option<Command> {
         if self.secrets.is_empty() {
             self.hide_value();
-            empty_vault(ui, palette, !self.secret_query().trim().is_empty());
+            empty_vault(ui, palette, !self.search_text().trim().is_empty());
             return None;
         }
         self.columns(ui, palette, Self::secret_rows, Self::secret_preview)
@@ -97,7 +97,7 @@ impl App {
         let pointer_moved = ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO);
         let scroll = std::mem::take(&mut self.scroll_to_selected);
         let now = Timestamp::now();
-        let query = self.secret_query().trim().to_owned();
+        let query = self.search_text().trim().to_owned();
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             Frame::new()
                 .inner_margin(Margin::symmetric(8, 6))
@@ -452,9 +452,15 @@ fn say(ui: &mut egui::Ui, palette: &Palette, words: &str) {
     ui.label(RichText::new(words).size(12.5).color(palette.text));
 }
 
-/// The pill in the search bar that marks secrets mode; returns whether its close button was hit.
-/// The button is left out while secrets mode can't be left.
-pub(super) fn mode_pill(ui: &mut egui::Ui, palette: &Palette, closable: bool) -> bool {
+/// The pill in the search bar that marks a mode other than history; returns whether its close
+/// button was hit. The button is left out while the mode can't be left.
+pub(super) fn mode_pill(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    icon: Icon,
+    label: &str,
+    closable: bool,
+) -> bool {
     let mut closed = false;
     Frame::new()
         .fill(palette.chip)
@@ -468,12 +474,8 @@ pub(super) fn mode_pill(ui: &mut egui::Ui, palette: &Palette, closable: bool) ->
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                controls::icon(ui, Icon::Lock, 13.0, palette.accent_text);
-                ui.label(
-                    RichText::new("Secrets")
-                        .size(13.0)
-                        .color(palette.accent_text),
-                );
+                controls::icon(ui, icon, 13.0, palette.accent_text);
+                ui.label(RichText::new(label).size(13.0).color(palette.accent_text));
                 if !closable {
                     ui.add_space(4.0);
                     return;
@@ -498,7 +500,7 @@ pub(super) fn mode_pill(ui: &mut egui::Ui, palette: &Palette, closable: bool) ->
     closed
 }
 
-/// The search hint at the right of an empty secrets search: Backspace goes back to history.
+/// The search hint at the right of an empty search in another mode: Backspace goes back to history.
 pub(super) fn history_hint(ui: &mut egui::Ui, palette: &Palette) {
     controls::keycaps(ui, palette, &[BACKSPACE]);
     ui.add_space(6.0);

@@ -36,6 +36,7 @@ pub enum Icon {
     Eye,
     Alert,
     Check,
+    Tool,
 }
 
 impl Icon {
@@ -51,7 +52,7 @@ impl Icon {
             Self::Media => Hue::Pink,
             Self::Archive | Self::Key => Hue::Amber,
             Self::Sheet => Hue::Teal,
-            Self::App => Hue::Indigo,
+            Self::App | Self::Tool => Hue::Indigo,
             _ => Hue::Grey,
         }
     }
@@ -309,6 +310,10 @@ fn paint_status(pen: &Pen<'_>, icon: Icon) {
             pen.dot(12.0, 16.5);
         }
         Icon::Check => pen.line(&[(5.0, 12.5), (10.0, 17.0), (19.0, 7.0)]),
+        Icon::Tool => {
+            pen.line(&[(5.0, 6.0), (11.0, 12.0), (5.0, 18.0)]);
+            pen.line(&[(13.0, 18.0), (20.0, 18.0)]);
+        }
         _ => {}
     }
 }

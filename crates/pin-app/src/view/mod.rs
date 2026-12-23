@@ -11,6 +11,7 @@ mod secrets;
 mod sheets;
 mod text;
 mod theme;
+mod tools;
 
 use eframe::egui::{
     self, Align, Color32, FontId, Layout, RichText, ScrollArea, Sense, Stroke, TextEdit, vec2,
@@ -20,7 +21,7 @@ use pin_core::{Filter, Timestamp};
 use self::icons::Icon;
 use self::row::Row;
 use self::theme::{CMD, CMD_KEY, CORNER, Palette};
-use crate::app::{App, Command, Focus, PREFIX};
+use crate::app::{App, Command, Focus, Mode};
 
 pub use self::theme::{WINDOW_SIZE, install};
 
@@ -32,10 +33,7 @@ const SEARCH_ID: &str = "pin-search";
 impl App {
     pub(crate) fn show_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        if std::mem::take(&mut self.forget_text_state) {
-            // egui keeps undo history of every text field; drop it so typed passwords don't linger.
-            ctx.data_mut(egui::util::IdTypeMap::remove_by_type::<egui::text_edit::TextEditState>);
-        }
+        self.forget_typed_text(&ctx);
         self.intercept_close(&ctx);
         self.track_focus(&ctx);
         let palette = Palette::of(&ctx);
@@ -50,12 +48,14 @@ impl App {
                 ui.set_min_size(ui.available_size());
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 self.search_bar(ui, &palette);
-                if self.secrets_mode() {
-                    if let Some(chosen) = self.vault_strip(ui, &palette) {
-                        clicked = Some(chosen);
+                match self.mode() {
+                    Mode::Secrets => {
+                        if let Some(chosen) = self.vault_strip(ui, &palette) {
+                            clicked = Some(chosen);
+                        }
                     }
-                } else if self.sheet.is_none() {
-                    self.filters(ui, &palette);
+                    Mode::History if self.sheet.is_none() => self.filters(ui, &palette),
+                    Mode::History | Mode::Tools => {}
                 }
                 divider(ui, &palette);
                 let body_height = (ui.available_height() - FOOTER_HEIGHT - 1.0).max(0.0);
@@ -70,10 +70,12 @@ impl App {
                 body_ui.set_clip_rect(body.intersect(body_ui.clip_rect()));
                 let chosen = if self.sheet.is_some() {
                     self.sheet_ui(&mut body_ui, &palette)
-                } else if self.secrets_mode() {
-                    self.secret_list(&mut body_ui, &palette)
                 } else {
-                    self.history(&mut body_ui, &palette)
+                    match self.mode() {
+                        Mode::History => self.history(&mut body_ui, &palette),
+                        Mode::Secrets => self.secret_list(&mut body_ui, &palette),
+                        Mode::Tools => self.tool_list(&mut body_ui, &palette),
+                    }
                 };
                 if chosen.is_some() {
                     clicked = chosen;
@@ -100,7 +102,7 @@ impl App {
     }
 
     fn search_bar(&mut self, ui: &mut egui::Ui, palette: &Palette) {
-        let secrets = self.secrets_mode();
+        let mode = self.mode();
         ui.allocate_ui_with_layout(
             vec2(ui.available_width(), SEARCH_HEIGHT),
             Layout::left_to_right(Align::Center),
@@ -112,43 +114,41 @@ impl App {
                 let (mut text, mut edited) = self.search_prefix(ui, palette, id);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_space(12.0);
-                    let prefix = PREFIX.to_string();
-                    if !secrets
-                        && self.sheet.is_none()
-                        && (controls::Pill {
-                            icon: Some(Icon::Lock),
-                            label: "Secrets",
-                            keys: &[prefix.as_str()],
-                            strong: false,
-                            active: false,
-                        })
-                        .show(ui, palette)
-                        .clicked()
-                    {
-                        self.query.clone_from(&prefix);
-                        edited = true;
+                    if mode == Mode::History && self.sheet.is_none() {
+                        for other in [Mode::Secrets, Mode::Tools] {
+                            let (icon, label) = mode_name(other);
+                            let prefix = other.query("");
+                            let pill = controls::Pill {
+                                icon: Some(icon),
+                                label,
+                                keys: &[prefix.as_str()],
+                                strong: false,
+                                active: false,
+                            };
+                            if pill.show(ui, palette).clicked() {
+                                self.query = prefix;
+                                edited = true;
+                            }
+                        }
                     }
                     if !text.is_empty() {
                         ui.add_space(6.0);
                         if controls::icon_button(ui, palette, Icon::Clear, "Clear search").clicked()
                         {
                             text.clear();
-                            self.query = if secrets {
-                                prefix.clone()
-                            } else {
-                                String::new()
-                            };
+                            self.query = mode.query("");
                             edited = true;
                         }
                         ui.add_space(4.0);
-                    } else if secrets && self.can_leave_secrets() && !edited {
+                    } else if mode != Mode::History && self.can_leave_secrets() && !edited {
                         secrets::history_hint(ui, palette);
                         ui.add_space(8.0);
                     }
-                    let hint = match (secrets, self.sheet.is_some()) {
-                        (_, true) => "",
-                        (true, false) => "Search secrets by name or note",
-                        (false, false) => "Search Clipboard",
+                    let hint = match mode {
+                        _ if self.sheet.is_some() => "",
+                        Mode::History => "Search Clipboard",
+                        Mode::Secrets => "Search secrets by name or note",
+                        Mode::Tools => "Search tools and presets",
                     };
                     let search = ui.add(
                         TextEdit::singleline(&mut text)
@@ -164,13 +164,9 @@ impl App {
                         self.focus = Focus::Search;
                         cursor_to_end(ui.ctx(), id, self.search_text());
                     } else if search.changed() {
-                        self.query = if secrets {
-                            format!("{PREFIX}{text}")
-                        } else {
-                            text
-                        };
+                        self.query = mode.query(&text);
                         edited = true;
-                        if self.secrets_mode() != secrets {
+                        if self.mode() != mode {
                             cursor_to_end(ui.ctx(), id, self.search_text());
                         }
                     }
@@ -187,7 +183,7 @@ impl App {
         );
     }
 
-    /// The text the search field edits; in secrets mode the prefix is a pill before it, and
+    /// The text the search field edits; outside history the prefix is a pill before it, and
     /// Backspace in the empty field or the pill's close button go back to history.
     fn search_prefix(
         &mut self,
@@ -195,12 +191,14 @@ impl App {
         palette: &Palette,
         id: egui::Id,
     ) -> (String, bool) {
-        if !self.secrets_mode() {
+        let mode = self.mode();
+        if mode == Mode::History {
             return (self.query.clone(), false);
         }
-        let mut back = secrets::mode_pill(ui, palette, self.can_leave_secrets());
+        let (icon, label) = mode_name(mode);
+        let mut back = secrets::mode_pill(ui, palette, icon, label, self.can_leave_secrets());
         ui.add_space(10.0);
-        let text = self.secret_query().to_owned();
+        let text = self.search_text().to_owned();
         // Backspace leaves from the empty search, or from a sheet when no field takes the key.
         let free = ui.memory(|m| m.has_focus(id)) || !ui.ctx().egui_wants_keyboard_input();
         back |= text.is_empty()
@@ -208,15 +206,6 @@ impl App {
             && ui.input(|i| i.key_pressed(egui::Key::Backspace) && i.modifiers.is_none());
         let back = back && self.leave_to_history();
         (text, back)
-    }
-
-    /// What the search field shows: the text after the prefix in secrets mode, else the query.
-    fn search_text(&self) -> &str {
-        if self.secrets_mode() {
-            self.secret_query()
-        } else {
-            &self.query
-        }
     }
 
     fn history(&mut self, ui: &mut egui::Ui, palette: &Palette) -> Option<Command> {
@@ -349,7 +338,8 @@ impl App {
                 ui.add_space(16.0);
                 ui.label(
                     RichText::new(format!(
-                        "Secrets are not searched here. Start with {PREFIX} to search Secrets."
+                        "Secrets are not searched here. Start with {} to search Secrets.",
+                        Mode::Secrets.query("")
                     ))
                     .size(11.5)
                     .color(palette.tertiary),
@@ -403,7 +393,7 @@ impl App {
                         .truncate(),
                     );
                 } else if self.sheet.is_none()
-                    && !(self.secrets_mode() && self.copied_note(ui, palette, footer))
+                    && !(self.mode() != Mode::History && self.copied_note(ui, palette, footer))
                 {
                     ui.label(
                         RichText::new(self.count_label())
@@ -413,41 +403,30 @@ impl App {
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_space(8.0);
-                    if !self.recovery_key_open() {
-                        ui.menu_button(
-                            RichText::new("\u{22EF}")
-                                .size(15.0)
-                                .color(palette.secondary),
-                            |ui| {
-                                if let Some(chosen) = self.login_item(ui) {
-                                    command = Some(chosen);
-                                    ui.close();
-                                }
-                                ui.separator();
-                                if ui
-                                    .add(
-                                        egui::Button::new("Quit Pin")
-                                            .shortcut_text(format!("{CMD}Q")),
-                                    )
-                                    .clicked()
-                                {
-                                    command = Some(Command::Quit);
-                                    ui.close();
-                                }
-                            },
-                        );
+                    if !self.recovery_key_open()
+                        && let Some(chosen) = self.more_menu(ui, palette)
+                    {
+                        command = Some(chosen);
                     }
                     ui.add_space(4.0);
                     if let Some(sheet) = &self.sheet {
                         sheets::footer_hints(ui, palette, sheet);
                         return;
                     }
-                    let copy = if self.secrets_mode() {
-                        self.secrets
+                    let copy = match self.mode() {
+                        Mode::History => {
+                            self.entries.get(self.selected).map(|e| Command::Copy(e.id))
+                        }
+                        Mode::Secrets => self
+                            .secrets
                             .get(self.selected)
-                            .map(|s| Command::CopySecret(s.id))
-                    } else {
-                        self.entries.get(self.selected).map(|e| Command::Copy(e.id))
+                            .map(|s| Command::CopySecret(s.id)),
+                        Mode::Tools => {
+                            if let Some(chosen) = self.tool_footer(ui, palette) {
+                                command = Some(chosen);
+                            }
+                            None
+                        }
                     };
                     let Some(copy) = copy else {
                         return;
@@ -488,6 +467,26 @@ impl App {
         command
     }
 
+    fn more_menu(&self, ui: &mut egui::Ui, palette: &Palette) -> Option<Command> {
+        let mut command = None;
+        let dots = RichText::new("\u{22EF}")
+            .size(15.0)
+            .color(palette.secondary);
+        ui.menu_button(dots, |ui| {
+            if let Some(chosen) = self.login_item(ui) {
+                command = Some(chosen);
+                ui.close();
+            }
+            ui.separator();
+            let quit = egui::Button::new("Quit Pin").shortcut_text(format!("{CMD}Q"));
+            if ui.add(quit).clicked() {
+                command = Some(Command::Quit);
+                ui.close();
+            }
+        });
+        command
+    }
+
     /// The Launch at Login menu item; disabled in builds that can't be started at login.
     fn login_item(&self, ui: &mut egui::Ui) -> Option<Command> {
         let on = self.launch_at_login.unwrap_or(false);
@@ -502,19 +501,23 @@ impl App {
 
     fn count_label(&self) -> String {
         let count = self.len();
-        let noun = match (
-            self.secrets_mode(),
-            !self.query.trim().is_empty(),
-            count == 1,
-        ) {
-            (true, _, true) => "secret",
-            (true, _, false) => "secrets",
-            (false, true, true) => "result",
-            (false, true, false) => "results",
-            (false, false, true) => "item",
-            (false, false, false) => "items",
+        let noun = match self.mode() {
+            Mode::Secrets => "secret",
+            Mode::Tools => "tool",
+            Mode::History if self.query.trim().is_empty() => "item",
+            Mode::History => "result",
         };
-        format!("{count} {noun}")
+        let plural = if count == 1 { "" } else { "s" };
+        format!("{count} {noun}{plural}")
+    }
+}
+
+/// Icon and name of a mode reached from history with a prefix.
+fn mode_name(mode: Mode) -> (Icon, &'static str) {
+    match mode {
+        Mode::History => (Icon::Clipboard, "History"),
+        Mode::Secrets => (Icon::Lock, "Secrets"),
+        Mode::Tools => (Icon::Tool, "Tools"),
     }
 }
 

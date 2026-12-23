@@ -1,6 +1,6 @@
-use pin_core::{Entry, EntryId, JsonStyle, Pin, PinSlot, Secret, SecretId};
+use pin_core::{Entry, EntryId, FormatKind, JsonStyle, Pin, PinSlot, Secret, SecretId};
 
-use super::{App, Command, Focus};
+use super::{App, Command, Focus, Mode};
 use crate::hotkeys::slot_label;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,6 +17,7 @@ pub enum EntryAction {
     AssignShortcut,
     Slot(PinSlot),
     RemoveShortcut,
+    UseInTools,
     MoveToSecrets,
     Edit,
     Delete,
@@ -58,6 +59,7 @@ impl EntryAction {
             (Self::Pin(pinned), Target::Entry(id)) => Command::SetPinned(id, pinned),
             (Self::Slot(slot), Target::Entry(id)) => Command::SetSlot(id, Some(slot)),
             (Self::RemoveShortcut, Target::Entry(id)) => Command::SetSlot(id, None),
+            (Self::UseInTools, Target::Entry(id)) => Command::UseInTools(id),
             (Self::MoveToSecrets, Target::Entry(id)) => Command::MoveToVault(id),
             (Self::Edit, Target::Secret(id)) => Command::EditSecret(id),
             (Self::Delete, Target::Entry(id)) => Command::Delete(id),
@@ -133,6 +135,11 @@ pub fn entry_items(entry: &Entry, json: bool, page: Page) -> Vec<Item> {
                     false,
                 ),
                 item(EntryAction::AssignShortcut, "Assign Shortcut", false),
+            ]);
+            if entry.kind == FormatKind::Text {
+                items.push(item(EntryAction::UseInTools, "Open in Tools", false));
+            }
+            items.extend([
                 item(EntryAction::MoveToSecrets, "Move to Secrets\u{2026}", true),
                 item(EntryAction::Delete, "Delete", false),
             ]);
@@ -172,12 +179,13 @@ impl App {
         if self.sheet.is_some() {
             return;
         }
-        let target = if self.secrets_mode() {
-            self.secrets
+        let target = match self.mode() {
+            Mode::History => self.entries.get(self.selected).map(|e| Target::Entry(e.id)),
+            Mode::Secrets => self
+                .secrets
                 .get(self.selected)
-                .map(|s| Target::Secret(s.id))
-        } else {
-            self.entries.get(self.selected).map(|e| Target::Entry(e.id))
+                .map(|s| Target::Secret(s.id)),
+            Mode::Tools => None,
         };
         if let Some(target) = target {
             self.actions = Some(Actions {
@@ -250,11 +258,11 @@ impl App {
         let Some(target) = self.actions.as_ref().map(|a| a.target) else {
             return;
         };
-        let index = match target {
-            Target::Entry(id) if !self.secrets_mode() => {
+        let index = match (target, self.mode()) {
+            (Target::Entry(id), Mode::History) => {
                 self.entries.iter().position(|entry| entry.id == id)
             }
-            Target::Secret(id) if self.secrets_mode() => {
+            (Target::Secret(id), Mode::Secrets) => {
                 self.secrets.iter().position(|secret| secret.id == id)
             }
             _ => None,

@@ -7,9 +7,8 @@ use pin_core::{
 };
 use zeroize::Zeroizing;
 
-use super::App;
+use super::{App, Mode};
 
-pub const PREFIX: char = '/';
 const CLEAR_AFTER: Duration = Duration::from_secs(90);
 const FIELD_CAPACITY: usize = 256;
 // Instant pauses while the Mac sleeps, so wake-ups are capped and wall-clock deadlines rechecked.
@@ -20,6 +19,26 @@ const ALT_REVEAL_AFTER: Duration = Duration::from_millis(250);
 // A value shown with a click hides itself, so it isn't left on screen.
 const SHOWN_FOR: Duration = Duration::from_secs(30);
 
+/// What a vault prompt was opened for, done once the vault is unlocked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Then {
+    /// Show the secrets.
+    Browse,
+    /// Move this entry into the vault.
+    Move(EntryId),
+    /// Take the key of the open tool from a secret.
+    UseKey,
+}
+
+impl Then {
+    fn sheet(self) -> Option<Sheet> {
+        match self {
+            Self::Move(entry) => Some(App::move_sheet(entry)),
+            Self::Browse | Self::UseKey => None,
+        }
+    }
+}
+
 type Field = Zeroizing<String>;
 type ActionResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -27,21 +46,21 @@ pub enum Sheet {
     Create {
         password: Field,
         confirm: Field,
-        then: Option<EntryId>,
+        then: Then,
     },
     Unlock {
         password: Field,
-        then: Option<EntryId>,
+        then: Then,
     },
     Recover {
         key: Field,
         password: Field,
         confirm: Field,
-        then: Option<EntryId>,
+        then: Then,
     },
     RecoveryKey {
         key: Field,
-        then: Option<EntryId>,
+        then: Then,
         /// The user ticked that the key is stored; the sheet can't be left before that.
         saved: bool,
     },
@@ -70,9 +89,32 @@ impl Sheet {
     fn opened_by_prefix(&self) -> bool {
         matches!(
             self,
-            Self::Unlock { then: None, .. }
-                | Self::Create { then: None, .. }
-                | Self::Recover { then: None, .. }
+            Self::Unlock {
+                then: Then::Browse,
+                ..
+            } | Self::Create {
+                then: Then::Browse,
+                ..
+            } | Self::Recover {
+                then: Then::Browse,
+                ..
+            }
+        )
+    }
+
+    fn opened_for_key(&self) -> bool {
+        matches!(
+            self,
+            Self::Unlock {
+                then: Then::UseKey,
+                ..
+            } | Self::Create {
+                then: Then::UseKey,
+                ..
+            } | Self::Recover {
+                then: Then::UseKey,
+                ..
+            }
         )
     }
 
@@ -142,7 +184,7 @@ enum Input {
 impl App {
     pub(super) fn refresh_secrets(&mut self) -> pin_core::Result<()> {
         let filter: Vec<char> = self
-            .secret_query()
+            .search_text()
             .trim()
             .chars()
             .flat_map(char::to_lowercase)
@@ -153,7 +195,7 @@ impl App {
             self.hide_value();
             self.secrets.clear();
             if self.sheet.as_ref().is_none_or(Sheet::shows_secret_data) {
-                self.open_sheet(entry_sheet(self.vault_status, None));
+                self.open_vault_sheet(Then::Browse);
             }
             return Ok(());
         }
@@ -189,7 +231,10 @@ impl App {
     pub(super) fn leave_secrets(&mut self) {
         self.hide_value();
         self.secrets.clear();
-        let stale = |s: &Sheet| s.opened_by_prefix() || s.shows_secret_data();
+        let tools = self.mode() == Mode::Tools;
+        let stale = |s: &Sheet| {
+            s.opened_by_prefix() || s.shows_secret_data() || (s.opened_for_key() && !tools)
+        };
         if self.sheet.as_ref().is_some_and(stale) {
             self.set_sheet(None);
         }
@@ -204,7 +249,7 @@ impl App {
         let sheet = if status == VaultStatus::Unlocked {
             Self::move_sheet(entry)
         } else {
-            entry_sheet(status, Some(entry))
+            entry_sheet(status, Then::Move(entry))
         };
         self.open_sheet(sheet);
         Ok(())
@@ -236,7 +281,7 @@ impl App {
             SheetAction::Forgot => {
                 let then = match &self.sheet {
                     Some(Sheet::Unlock { then, .. }) => *then,
-                    _ => None,
+                    _ => Then::Browse,
                 };
                 self.open_sheet(Sheet::Recover {
                     key: field(),
@@ -249,7 +294,7 @@ impl App {
             SheetAction::Back => {
                 let then = match &self.sheet {
                     Some(Sheet::Recover { then, .. }) => *then,
-                    _ => None,
+                    _ => Then::Browse,
                 };
                 self.open_sheet(Sheet::Unlock {
                     password: field(),
@@ -306,11 +351,6 @@ impl App {
         let pending = self.pending_clear.as_ref()?;
         let left = pending.at.checked_duration_since(Instant::now())?;
         Some((left, left.as_secs_f32() / CLEAR_AFTER.as_secs_f32()))
-    }
-
-    /// The search text typed after the secrets prefix.
-    pub(crate) fn secret_query(&self) -> &str {
-        self.query.strip_prefix(PREFIX).unwrap_or_default()
     }
 
     /// Whether Alt, with `others` telling if any other key or modifier is down, has been held
@@ -390,6 +430,7 @@ impl App {
     fn on_locked(&mut self) {
         self.hide_value();
         self.secrets.clear();
+        self.lock_key();
         if self.sheet.as_ref().is_some_and(Sheet::shows_secret_data) {
             self.set_sheet(None);
         }
@@ -420,6 +461,11 @@ impl App {
         {
             tracing::debug!("cleared copied secret from clipboard");
         }
+    }
+
+    /// Asks for the master password, or offers to set the vault up when there is none.
+    pub(super) fn open_vault_sheet(&mut self, then: Then) {
+        self.open_sheet(entry_sheet(self.vault_status, then));
     }
 
     fn open_sheet(&mut self, sheet: Sheet) {
@@ -498,7 +544,7 @@ impl App {
                 let unlocked = self
                     .quietly(|app| master(&password).and_then(|pw| app.store.vault().unlock(&pw)));
                 match unlocked {
-                    Ok(()) => (then.map(Self::move_sheet), Ok(())),
+                    Ok(()) => (then.sheet(), Ok(())),
                     Err(err) => {
                         password.clear();
                         (Some(Sheet::Unlock { password, then }), Err(err.into()))
@@ -535,7 +581,7 @@ impl App {
             },
             Sheet::RecoveryKey {
                 then, saved: true, ..
-            } => (then.map(Self::move_sheet), Ok(())),
+            } => (then.sheet(), Ok(())),
             sheet @ Sheet::RecoveryKey { saved: false, .. } => (Some(sheet), Ok(())),
             Sheet::Label { target, name, note } => {
                 let label = SecretLabel {
@@ -592,7 +638,7 @@ impl App {
         self.copy_concealed(&formats)
     }
 
-    fn copy_concealed(&mut self, formats: &[Format]) -> ActionResult {
+    pub(super) fn copy_concealed(&mut self, formats: &[Format]) -> ActionResult {
         let written = self.write_clipboard(formats, Privacy::Concealed)?;
         self.pending_clear = Some(PendingClear {
             count: written,
@@ -626,7 +672,7 @@ fn contains_folded(haystack: &str, needle: &[char]) -> bool {
     })
 }
 
-fn entry_sheet(status: VaultStatus, then: Option<EntryId>) -> Sheet {
+fn entry_sheet(status: VaultStatus, then: Then) -> Sheet {
     if status == VaultStatus::Missing {
         Sheet::Create {
             password: field(),
