@@ -13,6 +13,7 @@ mod random;
 mod schema;
 mod store;
 mod thumbnail;
+pub mod tools;
 mod vault;
 
 pub use error::{Error, KeychainFailure, Result};
@@ -22,11 +23,11 @@ pub use key::Key;
 pub use keychain::{KeyStore, Keychain};
 pub use model::{Entry, EntryId, Format, FormatKind, NewEntry, Pin, PinSlot, Timestamp};
 pub use paths::default_database_path;
-pub use store::{Details, Options, Store, match_ranges};
+pub use store::{Details, Options, Preset, PresetId, Store, match_ranges};
 pub use thumbnail::Thumbnail;
 pub use vault::{
-    KdfParams, MasterPassword, NewSecret, RecoveryKey, Secret, SecretId, SecretLabel, Vault,
-    VaultOptions, VaultStatus,
+    KdfParams, MasterPassword, NewSecret, RecoveryKey, Secret, SecretId, SecretLabel, SecretRef,
+    Vault, VaultOptions, VaultStatus,
 };
 
 pub const fn version() -> &'static str {

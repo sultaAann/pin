@@ -13,7 +13,7 @@ use zeroize::Zeroizing;
 
 use crate::error::{Error, Result};
 
-pub use model::{NewSecret, Secret, SecretId, SecretLabel};
+pub use model::{NewSecret, Secret, SecretId, SecretLabel, SecretRef};
 pub use recovery::RecoveryKey;
 pub(crate) use session::Session;
 

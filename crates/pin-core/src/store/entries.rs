@@ -4,7 +4,7 @@ use super::{Store, entry_from_row, expect_row, next_seq, prune, to_i64, write_tx
 use crate::content;
 use crate::error::{Error, Result};
 use crate::filter::Filter;
-use crate::model::{Entry, EntryId, Format, NewEntry, Timestamp};
+use crate::model::{Entry, EntryId, Format, FormatKind, NewEntry, Timestamp};
 
 const GET_SQL: &str = concat!(
     "SELECT ",
@@ -75,6 +75,32 @@ impl Store {
 
     pub fn formats(&self, id: EntryId) -> Result<Vec<Format>> {
         load_formats(&self.conn, id)
+    }
+
+    /// The entry copied or used last, pinned or not.
+    pub fn latest(&self) -> Result<Option<Entry>> {
+        Ok(self
+            .conn
+            .prepare_cached(concat!(
+                "SELECT ",
+                entry_columns!(),
+                " FROM entries e ORDER BY e.use_seq DESC LIMIT 1"
+            ))?
+            .query_row([], entry_from_row)
+            .optional()?)
+    }
+
+    /// Plain text entries, links included, the last copied or used first, pinned or not.
+    pub fn latest_texts(&self, limit: usize) -> Result<Vec<Entry>> {
+        Ok(self
+            .conn
+            .prepare_cached(concat!(
+                "SELECT ",
+                entry_columns!(),
+                " FROM entries e WHERE e.kind = ?1 ORDER BY e.use_seq DESC LIMIT ?2"
+            ))?
+            .query_map(params![FormatKind::Text, to_i64(limit)], entry_from_row)?
+            .collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn recent(&self, limit: usize, offset: usize) -> Result<Vec<Entry>> {

@@ -71,6 +71,15 @@ CREATE INDEX entries_seq ON entries (use_seq);
 -- NULL: not generated yet; empty blob: the image could not be decoded.
 ALTER TABLE entries ADD COLUMN thumbnail BLOB;
 ",
+    r"
+CREATE TABLE tool_presets (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    tool TEXT NOT NULL,
+    params TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+",
 ];
 
 // pin-app and pin-cli may open the same database right after an upgrade, so the version is

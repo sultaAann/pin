@@ -5,7 +5,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use super::Vault;
 use super::codec::{Reader, encode};
-use super::model::{NewSecret, Secret, SecretId, SecretLabel};
+use super::model::{NewSecret, Secret, SecretId, SecretLabel, SecretRef};
 use super::session::{SecretUid, Session, active_session};
 use crate::content;
 use crate::error::{Error, Result};
@@ -153,6 +153,32 @@ impl Vault<'_> {
                 .map(|files| Zeroizing::new(content::file_paths(&files.data)).join("\n"))
         };
         Ok(text.map(Zeroizing::new))
+    }
+
+    /// The secret's whole plain text; `None` when it has none or it is not UTF-8.
+    pub fn text(&mut self, id: SecretId) -> Result<Option<Zeroizing<String>>> {
+        let formats = self.formats(id)?;
+        let text = formats.iter().find(|f| f.kind == FormatKind::Text);
+        Ok(text
+            .and_then(|f| std::str::from_utf8(&f.data).ok())
+            .map(|text| Zeroizing::new(text.to_owned())))
+    }
+
+    pub fn reference(&mut self, id: SecretId) -> Result<SecretRef> {
+        let tx = self.conn.transaction()?;
+        let session = active_session(self.session, &tx, self.options.auto_lock)?;
+        let (uid, _) = load_meta(&tx, session, id)?;
+        Ok(SecretRef(uid.as_bytes().to_vec()))
+    }
+
+    /// The secret `reference` names, unless it was deleted.
+    pub fn resolve(&mut self, reference: &SecretRef) -> Result<Option<SecretId>> {
+        let tx = self.conn.transaction()?;
+        active_session(self.session, &tx, self.options.auto_lock)?;
+        Ok(tx
+            .prepare_cached("SELECT id FROM secrets WHERE uid = ?1")?
+            .query_row([&reference.0], |row| row.get(0))
+            .optional()?)
     }
 
     #[expect(clippy::needless_pass_by_value)]
