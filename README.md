@@ -27,6 +27,8 @@ Everything you copy, one keystroke away — encrypted, searchable, yours.
 - **Keeps the important bits.** Pin an entry to keep it on top and give it its own hotkey,
   <kbd>⌘</kbd> <kbd>⌃</kbd> <kbd>1</kbd>–<kbd>9</kbd>, that copies it without opening the window.
 - **Tidies JSON.** Beautify or minify copied JSON right in the preview and copy the result.
+- **Runs small developer calls.** Make a UUID v5 in your own namespace, hash, sign, encrypt or
+  decrypt with a key, without writing a program for it.
 - **Locks away secrets.** Passwords and tokens go to a separate vault behind a master
   password. They never show up in history or search.
 - **Stays private.** History is encrypted on disk with a key kept in the macOS keychain.
@@ -77,6 +79,7 @@ installed it by hand.
 | <kbd>⌘</kbd> <kbd>S</kbd> | Move to secrets |
 | <kbd>⌘</kbd> <kbd>⌫</kbd> | Delete |
 | <kbd>/</kbd> | Open secrets; <kbd>⌫</kbd> goes back |
+| <kbd>></kbd> | Open tools; <kbd>⌫</kbd> goes back |
 | <kbd>⌘</kbd> <kbd>⌃</kbd> <kbd>1</kbd>–<kbd>9</kbd> | Copy a pinned slot from anywhere |
 | <kbd>Esc</kbd> | Clear the search, then close |
 
@@ -89,6 +92,22 @@ back in if you forget the password.
 Move a copied password into the vault with <kbd>⌘</kbd> <kbd>S</kbd>. Copying a secret
 hides it from other clipboard managers and clears the clipboard after 90 seconds. The vault
 locks itself after 5 minutes without use.
+
+## Tools
+
+Open tools with <kbd>></kbd> or the **Tools** button. They repeat what a line of your code does,
+such as `uuid.NewSHA1(namespace, data)` or a decrypt with a key: pick a tool, fill in its
+arguments and the result is there as you type; <kbd>↩</kbd> copies it.
+
+- The data starts as the last text you copied. <kbd>Tab</kbd> goes to the next empty field, and
+  the **▾** button fills a field from history.
+- Say how each value is written: text, hex, Base64 or UUID. **Template** builds the data from
+  parts, like `{user}:{order}`.
+- Not sure how something was encrypted? <kbd>⌘</kbd> <kbd>D</kbd> tries the usual settings with
+  your key.
+- <kbd>⌘</kbd> <kbd>S</kbd> saves the settings under a name. A key can come from Secrets; typed
+  keys are never saved.
+- Decrypted text stays out of history and leaves the clipboard after 90 seconds.
 
 ## Platforms
 
