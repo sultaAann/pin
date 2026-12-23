@@ -72,6 +72,8 @@ pub enum Error {
     EmptyPassword,
     #[error("secret name must not be empty")]
     EmptyName,
+    #[error("preset name must not be empty")]
+    EmptyPresetName,
     #[error("secret {0} not found")]
     SecretNotFound(SecretId),
     #[error("invalid key derivation parameters")]

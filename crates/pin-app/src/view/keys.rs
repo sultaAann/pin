@@ -1,7 +1,7 @@
 use eframe::egui::{self, Key, Modifiers};
 use pin_core::Filter;
 
-use crate::app::{App, Command, EntryAction, SheetAction};
+use crate::app::{App, Command, EntryAction, Mode, SheetAction};
 
 const NUMBERS: [Key; 9] = [
     Key::Num1,
@@ -37,6 +37,11 @@ impl App {
             let typing = ctx.egui_wants_keyboard_input();
             return (!typing && fresh_enter(ctx)).then_some(Command::Sheet(SheetAction::Submit));
         }
+        let mode = self.mode();
+        if mode == Mode::Tools {
+            let shift = ctx.input(|i| i.modifiers.shift);
+            return self.tool_keys(&pressed, shift);
+        }
         if pressed(Key::Enter, Modifiers::COMMAND) {
             self.toggle_actions();
             return None;
@@ -44,7 +49,7 @@ impl App {
         if self.actions.is_some() {
             return self.actions_keyboard(&pressed);
         }
-        if !self.secrets_mode() {
+        if mode == Mode::History {
             let step = if pressed(Key::Tab, Modifiers::SHIFT) {
                 Some(Filter::ALL.len() - 1)
             } else {
@@ -59,7 +64,7 @@ impl App {
                 return None;
             }
         }
-        if !self.secrets_mode() && pressed(Key::J, Modifiers::COMMAND) {
+        if mode == Mode::History && pressed(Key::J, Modifiers::COMMAND) {
             self.next_json_style();
             return None;
         }
@@ -70,17 +75,7 @@ impl App {
             self.select(self.selected + 1);
         }
         if pressed(Key::Escape, Modifiers::NONE) {
-            if self.query.is_empty() {
-                return Some(Command::Hide);
-            }
-            if self.secrets_mode() && !self.secret_query().is_empty() {
-                self.query = crate::app::PREFIX.to_string();
-            } else {
-                self.query.clear();
-            }
-            self.select(0);
-            self.refresh();
-            return None;
+            return self.step_back();
         }
         let number = NUMBERS
             .iter()
@@ -91,7 +86,7 @@ impl App {
             pressed(Key::Backspace, Modifiers::COMMAND),
             pressed(Key::S, Modifiers::COMMAND),
         );
-        if self.secrets_mode() {
+        if mode == Mode::Secrets {
             return self.secret_keys(&pressed, number, enter, delete);
         }
         if let Some(index) = number {
@@ -109,6 +104,21 @@ impl App {
         } else {
             None
         }
+    }
+
+    /// Esc clears the search, then leaves the mode for history, then hides the window.
+    pub(super) fn step_back(&mut self) -> Option<Command> {
+        if self.query.is_empty() {
+            return Some(Command::Hide);
+        }
+        self.query = if self.search_text().is_empty() {
+            String::new()
+        } else {
+            self.mode().query("")
+        };
+        self.select(0);
+        self.refresh();
+        None
     }
 
     fn secret_keys(

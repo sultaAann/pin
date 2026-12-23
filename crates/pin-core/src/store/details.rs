@@ -1,5 +1,7 @@
 use std::fmt;
 
+use rusqlite::{OptionalExtension, params};
+
 use super::Store;
 use crate::content;
 use crate::error::Result;
@@ -59,6 +61,23 @@ impl Store {
             details.formats.push(kind);
         }
         Ok(details)
+    }
+
+    /// The entry's plain text exactly as copied; `None` when it has none, it is over `max` bytes or
+    /// not UTF-8. Never cut: a part of the text would be another input.
+    pub fn text(&self, id: EntryId, max: usize) -> Result<Option<String>> {
+        let row = self
+            .conn
+            .prepare_cached("SELECT id FROM formats WHERE entry_id = ?1 AND kind = ?2")?
+            .query_row(params![id, FormatKind::Text], |row| row.get(0))
+            .optional()?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let data = self.read_prefix(row, max.saturating_add(1))?;
+        Ok((data.len() <= max)
+            .then(|| String::from_utf8(data).ok())
+            .flatten())
     }
 
     // Incremental blob I/O reads only the pages it needs; substr() would load and decrypt the

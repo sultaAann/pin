@@ -9,7 +9,7 @@ use super::format;
 use super::icons::{self, Icon};
 use super::secrets;
 use super::theme::Palette;
-use crate::app::{App, Command, Focus, LabelTarget, Sheet, SheetAction};
+use crate::app::{App, Command, Focus, LabelTarget, Sheet, SheetAction, Then};
 
 const WIDTH: f32 = 320.0;
 // Wide enough for the recovery key in two rows of seven groups.
@@ -53,10 +53,10 @@ pub(super) fn wording(sheet: &Sheet) -> Wording {
             primary: "Unlock",
             cancel: false,
             link: Some(("Forgot Password?", SheetAction::Forgot)),
-            esc: if then.is_some() {
-                "Cancel"
-            } else {
+            esc: if *then == Then::Browse {
                 "Back to History"
+            } else {
+                "Cancel"
             },
             ..base
         },
@@ -407,17 +407,7 @@ impl Form<'_> {
         };
         let response = ui
             .scope(|ui| {
-                let visuals = ui.visuals_mut();
-                visuals.extreme_bg_color = palette.field;
-                visuals.selection.stroke = Stroke::new(1.0, palette.accent);
-                for widget in [
-                    &mut visuals.widgets.inactive,
-                    &mut visuals.widgets.hovered,
-                    &mut visuals.widgets.active,
-                ] {
-                    widget.bg_stroke = Stroke::new(1.0, border);
-                    widget.corner_radius = egui::CornerRadius::same(7);
-                }
+                controls::field_look(ui, palette, border);
                 let font = if mono {
                     FontId::monospace(12.5)
                 } else {
@@ -435,14 +425,7 @@ impl Form<'_> {
                 )
             })
             .inner;
-        if response.has_focus() {
-            ui.painter().rect_stroke(
-                response.rect.expand(1.0),
-                8.0,
-                Stroke::new(3.0, palette.focus_ring),
-                egui::StrokeKind::Outside,
-            );
-        }
+        controls::focus_ring(ui, palette, &response);
         if focus {
             response.request_focus();
         }

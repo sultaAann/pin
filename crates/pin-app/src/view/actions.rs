@@ -203,6 +203,7 @@ fn icon(action: EntryAction) -> Icon {
         EntryAction::Pin(_) => Icon::Pin,
         EntryAction::AssignShortcut | EntryAction::Slot(_) => Icon::Keyboard,
         EntryAction::RemoveShortcut => Icon::Clear,
+        EntryAction::UseInTools => Icon::Tool,
         EntryAction::MoveToSecrets => Icon::Lock,
         EntryAction::Edit => Icon::Doc,
         EntryAction::Delete => Icon::Trash,
@@ -221,8 +222,9 @@ pub(super) fn shortcut(item: &Item, pin: Pin) -> String {
         EntryAction::MoveToSecrets => format!("{CMD}S"),
         EntryAction::Edit => format!("{CMD}E"),
         EntryAction::Delete => format!("{CMD}{BACKSPACE}"),
-        EntryAction::CopyJson(_) | EntryAction::Slot(_) | EntryAction::RemoveShortcut => {
-            String::new()
-        }
+        EntryAction::CopyJson(_)
+        | EntryAction::Slot(_)
+        | EntryAction::RemoveShortcut
+        | EntryAction::UseInTools => String::new(),
     }
 }

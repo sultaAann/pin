@@ -1,6 +1,8 @@
 mod actions;
+mod mode;
 mod preview;
 mod thumbs;
+mod tools;
 mod vault;
 
 #[cfg(test)]
@@ -14,18 +16,20 @@ use eframe::egui;
 use pin_clipboard::{Clipboard, DEFAULT_INTERVAL, Privacy, WatchHandle};
 use pin_core::{
     Entry, EntryId, Filter, Format, FormatKind, JsonStyle, Key, Keychain, NewEntry, Options,
-    PinSlot, Secret, SecretId, Store, VaultStatus,
+    PinSlot, PresetId, Secret, SecretId, Store, VaultStatus,
 };
 
 pub use self::actions::{Actions, EntryAction, Item, Page, Target, entry_items, secret_items};
+pub use self::mode::Mode;
 pub(crate) use self::preview::Shown;
+pub(crate) use self::tools::{FormFocus, KeySource, OpenTool, ToolItem, Tools};
 
 use crate::events::{Event, Events};
 use crate::hotkeys::{Action, Hotkeys};
 use crate::platform;
 
 use self::vault::{AltHold, PendingClear};
-pub use self::vault::{LabelTarget, PREFIX, Revealed, Sheet, SheetAction};
+pub use self::vault::{LabelTarget, Revealed, Sheet, SheetAction, Then};
 
 const LIST_LIMIT: usize = 200;
 
@@ -57,6 +61,10 @@ pub enum Command {
     EditSecret(SecretId),
     DeleteSecret(SecretId),
     LockSecrets,
+    UseInTools(EntryId),
+    CopyResult,
+    SavePreset,
+    DeletePreset(PresetId),
     SetLaunchAtLogin(bool),
     Sheet(SheetAction),
     Hide,
@@ -68,6 +76,8 @@ pub enum Focus {
     None,
     Search,
     Sheet,
+    /// The first field of the open tool that is still empty.
+    Tool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,6 +116,7 @@ pub struct App {
     pending_clear: Option<PendingClear>,
     quiet_until: Option<std::time::Instant>,
     pub(crate) forget_text_state: bool,
+    pub(crate) tools: Tools,
     thumbs: thumbs::Thumbnails,
     window: Window,
     reopen: Reopen,
@@ -186,6 +197,7 @@ impl App {
             pending_clear: None,
             quiet_until: None,
             forget_text_state: false,
+            tools: Tools::default(),
             thumbs,
             reopen,
             launch_at_login,
@@ -208,40 +220,43 @@ impl App {
         }
     }
 
-    pub(crate) fn secrets_mode(&self) -> bool {
-        self.query.starts_with(PREFIX)
-    }
-
     pub(crate) fn is_shown(&self) -> bool {
         self.window != Window::Hidden
     }
 
     pub(crate) fn len(&self) -> usize {
-        if self.secrets_mode() {
-            self.secrets.len()
-        } else {
-            self.entries.len()
+        match self.mode() {
+            Mode::History => self.entries.len(),
+            Mode::Secrets => self.secrets.len(),
+            Mode::Tools => self.tools.rows.len(),
         }
     }
 
     pub(crate) fn refresh(&mut self) {
-        if self.secrets_mode() {
-            if let Err(err) = self.refresh_secrets() {
-                self.report(&err);
-            }
-            self.prune_actions();
-            self.selected = self.selected.min(self.len().saturating_sub(1));
-            return;
+        let mode = self.mode();
+        if mode != Mode::Secrets {
+            self.leave_secrets();
         }
-        self.leave_secrets();
-        match self.store.search(&self.query, self.filter, LIST_LIMIT) {
-            Ok(entries) => self.entries = entries,
-            Err(err) => self.report(&err),
+        if mode != Mode::Tools {
+            self.drop_tools();
         }
+        let refreshed = match mode {
+            Mode::History => self.refresh_history(),
+            Mode::Secrets => self.refresh_secrets(),
+            Mode::Tools => self.refresh_tools(),
+        };
+        if let Err(err) = refreshed {
+            self.report(&err);
+        }
+        self.prune_actions();
+        self.selected = self.selected.min(self.len().saturating_sub(1));
+    }
+
+    fn refresh_history(&mut self) -> pin_core::Result<()> {
+        self.entries = self.store.search(&self.query, self.filter, LIST_LIMIT)?;
         self.prune_thumbnails();
         self.prune_preview();
-        self.prune_actions();
-        self.selected = self.selected.min(self.entries.len().saturating_sub(1));
+        Ok(())
     }
 
     pub(crate) fn set_filter(&mut self, filter: Filter) {
@@ -274,6 +289,10 @@ impl App {
                 self.lock_now();
                 Ok(())
             }
+            Command::UseInTools(id) => self.use_in_tools(id),
+            Command::CopyResult => self.copy_result(ctx),
+            Command::SavePreset => self.save_preset(),
+            Command::DeletePreset(id) => self.store.delete_preset(id).map_err(Into::into),
             Command::SetLaunchAtLogin(on) => crate::autostart::set(on)
                 .map(|()| self.launch_at_login = Some(crate::autostart::enabled()))
                 .map_err(Into::into),
@@ -421,6 +440,13 @@ impl App {
         self.actions = None;
         self.hide_value();
         self.drop_preview();
+        self.drop_tools();
+        if self.mode() == Mode::Tools {
+            // The Dock fallback keeps the window up; tools left open there would fill in again.
+            self.query.clear();
+            self.selected = 0;
+        }
+        self.forget_typed_text(ctx);
         if self.reopen == Reopen::Dock {
             self.window = Window::Shown { had_focus: false };
             return;
@@ -428,6 +454,13 @@ impl App {
         self.window = Window::Hidden;
         self.drop_thumbnails();
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+    }
+
+    /// Drops egui's undo history of every text field, so typed passwords and keys don't linger.
+    pub(crate) fn forget_typed_text(&mut self, ctx: &egui::Context) {
+        if std::mem::take(&mut self.forget_text_state) {
+            ctx.data_mut(egui::util::IdTypeMap::remove_by_type::<egui::text_edit::TextEditState>);
+        }
     }
 
     fn refresh_if_shown(&mut self) {

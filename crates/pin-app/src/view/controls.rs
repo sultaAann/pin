@@ -44,6 +44,32 @@ pub fn chip(ui: &mut Ui, palette: &Palette, label: &str, active: bool) -> Respon
     )
 }
 
+/// Gives text fields and drop-downs in `ui` the look of form fields.
+pub fn field_look(ui: &mut Ui, palette: &Palette, border: Color32) {
+    let visuals = ui.visuals_mut();
+    visuals.extreme_bg_color = palette.field;
+    visuals.selection.stroke = egui::Stroke::new(1.0, palette.accent);
+    for widget in [
+        &mut visuals.widgets.inactive,
+        &mut visuals.widgets.hovered,
+        &mut visuals.widgets.active,
+    ] {
+        widget.bg_stroke = egui::Stroke::new(1.0, border);
+        widget.corner_radius = egui::CornerRadius::same(7);
+    }
+}
+
+pub fn focus_ring(ui: &Ui, palette: &Palette, response: &Response) {
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            response.rect.expand(1.0),
+            8.0,
+            egui::Stroke::new(3.0, palette.focus_ring),
+            egui::StrokeKind::Outside,
+        );
+    }
+}
+
 /// A borderless button: optional icon, label and key caps, e.g. "Copy ↩".
 pub struct Pill<'a> {
     pub icon: Option<Icon>,

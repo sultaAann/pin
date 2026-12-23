@@ -9,12 +9,14 @@ mod details;
 mod entries;
 mod json;
 mod pins;
+mod presets;
 mod search;
 mod sql;
 mod thumbnails;
 
 pub use details::Details;
 pub(crate) use entries::{delete_entry, load_formats};
+pub use presets::{Preset, PresetId};
 pub use search::match_ranges;
 
 use std::ffi::OsString;

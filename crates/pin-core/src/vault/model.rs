@@ -19,6 +19,11 @@ impl fmt::Display for SecretId {
     }
 }
 
+/// Names a secret in a stored preset. Row ids are reused after a delete, so an id kept outside the
+/// vault could end up meaning another secret; this can't.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SecretRef(pub(crate) Vec<u8>);
+
 pub struct SecretLabel {
     pub name: String,
     pub note: String,
