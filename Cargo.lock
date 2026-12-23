@@ -3235,7 +3235,7 @@ dependencies = [
 
 [[package]]
 name = "pin-app"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anyhow",
  "directories",
@@ -3257,7 +3257,7 @@ dependencies = [
 
 [[package]]
 name = "pin-cli"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "pin-core",
  "tracing-subscriber",
@@ -3265,7 +3265,7 @@ dependencies = [
 
 [[package]]
 name = "pin-clipboard"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -3277,7 +3277,7 @@ dependencies = [
 
 [[package]]
 name = "pin-core"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "aes",
  "aes-gcm",
